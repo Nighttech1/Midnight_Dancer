@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -87,6 +86,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.midnightdancer.app.R
+import com.midnightdancer.app.ui.components.CatalogDeleteDialog
+import com.midnightdancer.app.ui.components.CatalogTrashButton
 import com.midnightdancer.app.audio.LibraryAudioController
 import com.midnightdancer.app.ui.components.CatalogToolbar
 import com.midnightdancer.app.ui.components.MdFieldLabel
@@ -166,6 +167,19 @@ fun MotionDeckScreen(
     val playing = state.playingTrack
     // C-132 / 2.3: selected track keeps its list slot — no hero split.
     val visible = state.filteredTracks
+    var pendingDelete by remember { mutableStateOf<MusicTrack?>(null) }
+
+    pendingDelete?.let { track ->
+        CatalogDeleteDialog(
+            title = stringResource(R.string.catalog_delete_music_title),
+            message = stringResource(R.string.catalog_delete_music_message, track.title),
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onIntent(MusicIntent.DeleteTrack(track.id))
+            },
+        )
+    }
 
     val livePosition = remember { mutableFloatStateOf(0f) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -479,7 +493,8 @@ fun MotionDeckScreen(
                             scrubbing = false
                         }
                     },
-                    onDelete = { onIntent(MusicIntent.DeleteTrack(track.id)) },
+                    onDelete = { pendingDelete = track },
+                    deleteEnabled = !state.saving,
                     onEdit = { onIntent(MusicIntent.EditTrack(track.id)) },
                     haptics = haptics,
                 )
@@ -861,6 +876,7 @@ private fun LibraryTrackRow(
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
     onDelete: () -> Unit,
+    deleteEnabled: Boolean,
     onEdit: () -> Unit,
     haptics: HapticFeedback,
     selected: Boolean,
@@ -918,14 +934,11 @@ private fun LibraryTrackRow(
                             modifier = Modifier.size(16.dp),
                         )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = "Удалить",
-                            tint = AtelierColors.Flame,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    CatalogTrashButton(
+                        label = stringResource(R.string.catalog_delete_music_action, track.title),
+                        onClick = onDelete,
+                        enabled = deleteEnabled,
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

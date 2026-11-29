@@ -501,12 +501,8 @@ interface ChoreographyHubComponent {
     fun onIntent(intent: ChoreographyIntent)
 }
 
-private fun nextItemId(items: List<ChoreographyVaultItem>): String {
-    val ids = items.map { it.id }.toSet()
-    var n = items.size + 1
-    while ("c$n" in ids) n++
-    return "c$n"
-}
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+private fun newItemId(): String = "choreo-${kotlin.uuid.Uuid.random()}"
 
 /** Pure hub-list reducer shared by hub child + nested root (single source of truth). */
 internal fun reduceHubState(state: ChoreographyUiState, intent: ChoreographyIntent, canCreate: Boolean = true): ChoreographyUiState =
@@ -537,7 +533,7 @@ internal fun reduceHubState(state: ChoreographyUiState, intent: ChoreographyInte
                 state
             } else {
                 val title = ChoreographyCopyNaming.nextCopyTitle(source.title, state.items.map { it.title })
-                val id = nextItemId(state.items)
+                val id = newItemId()
                 val copy = source.copy(
                     id = id,
                     title = title,
@@ -563,7 +559,7 @@ internal fun upsertSnapshot(
     snapshot: ChoreographySnapshot,
 ): Pair<ChoreographyUiState, String> {
     val existing = itemId?.let { id -> state.items.firstOrNull { it.id == id } }
-    val id = existing?.id ?: nextItemId(state.items)
+    val id = existing?.id ?: newItemId()
     val totalMs = maxOf(
         snapshot.elementClips.sumOf {
             EditorTrackDurations.effectiveMs(it.durationMs, it.speed)
@@ -756,7 +752,14 @@ class DefaultChoreographyComponent(
         }
         _uiState.update { it.copy(items = remaining, creationBlockedMessage = null) }
         ChoreographyVaultStore.replaceAll(remaining)
-        deletedObserver?.onDeleted(id)
+        try {
+            deletedObserver?.onDeleted(id)
+        } catch (_: Exception) {
+            // The vault write already committed. A settings cleanup failure cannot restore the item.
+            _uiState.update {
+                it.copy(creationBlockedMessage = "Хореография удалена. Не удалось очистить настройки отработки.")
+            }
+        }
     }
 
     private fun refreshPickerCatalog() {

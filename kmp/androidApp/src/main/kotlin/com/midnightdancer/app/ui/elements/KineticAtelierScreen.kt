@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import com.midnightdancer.app.R
+import com.midnightdancer.app.ui.components.CatalogDeleteDialog
 import com.midnightdancer.app.ui.components.CatalogSearchField
 import com.midnightdancer.app.ui.components.CatalogSquareIcon
 import com.midnightdancer.app.ui.components.MdTagIcon
@@ -74,6 +75,7 @@ import com.midnightdancer.core.designsystem.ColorTokens
 import com.midnightdancer.core.designsystem.HapticEvent
 import com.midnightdancer.core.designsystem.HapticFeedback
 import com.midnightdancer.core.designsystem.NoOpHapticFeedback
+import com.midnightdancer.feature.elements.logic.ElementCard
 import com.midnightdancer.feature.elements.logic.ElementsIntent
 import com.midnightdancer.feature.elements.logic.ElementsSortMode
 import com.midnightdancer.feature.elements.logic.ElementsUiState
@@ -101,6 +103,19 @@ fun KineticAtelierScreen(
     }
     val oled = ColorTokens.OledTrueBlack.toComposeColor()
     val softFling = rememberSoftGridFlingBehavior()
+    var pendingDelete by remember { mutableStateOf<ElementCard?>(null) }
+
+    pendingDelete?.let { card ->
+        CatalogDeleteDialog(
+            title = stringResource(R.string.catalog_delete_element_title),
+            message = stringResource(R.string.catalog_delete_element_message, card.title),
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onIntent(ElementsIntent.DeleteElement(card.id))
+            },
+        )
+    }
 
     Box(
         modifier = modifier
@@ -128,6 +143,11 @@ fun KineticAtelierScreen(
                 haptics = haptics,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
             )
+            if (state.editor == null) {
+                state.saveError?.let { error ->
+                    Text(error, color = Color(0xFFFFB4AB), modifier = Modifier.padding(horizontal = 20.dp))
+                }
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
@@ -156,6 +176,8 @@ fun KineticAtelierScreen(
                         onPlay = { onIntent(ElementsIntent.OpenEditor(card.id)) },
                         onOpen = { onIntent(ElementsIntent.OpenEditor(card.id)) },
                         onTogglePin = { onIntent(ElementsIntent.TogglePin(card.id)) },
+                        onDelete = { pendingDelete = card },
+                        deleteEnabled = !state.saving,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(CardAspect)

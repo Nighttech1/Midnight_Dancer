@@ -2,6 +2,10 @@ package com.midnightdancer.app.ui.elements
 
 import android.content.Intent
 import android.net.Uri
+import android.view.LayoutInflater
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.midnightdancer.app.ui.media.*
 import com.midnightdancer.core.domain.media.OwnedMediaKind
@@ -55,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +77,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,7 +94,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.midnightdancer.app.R
 import com.midnightdancer.app.ui.components.LocalRaiseHardDisk
@@ -125,6 +129,7 @@ fun ElementEditorSheet(
     backendSaveError: String? = null,
 ) {
     val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val haptics = rememberMdHaptics()
     val currentDraft by rememberUpdatedState(draft)
     val raiseHardDisk = LocalRaiseHardDisk.current
@@ -144,11 +149,25 @@ fun ElementEditorSheet(
         }
     }
     var isPlaying by remember { mutableStateOf(false) }
+    var resumePreview by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
 
-    DisposableEffect(player) {
+    DisposableEffect(player, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    resumePreview = player.playWhenReady
+                    player.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (resumePreview && player.mediaItemCount > 0) player.play()
+                    resumePreview = false
+                }
+                else -> Unit
+            }
+        }
         val listener = object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 previewError = "Не удалось открыть видео. Выберите файл повторно."
@@ -158,14 +177,17 @@ fun ElementEditorSheet(
             }
         }
         player.addListener(listener)
+        lifecycle.addObserver(observer)
         onDispose {
+            lifecycle.removeObserver(observer)
             player.removeListener(listener)
             player.release()
         }
     }
-    // C-246: replace video must tear down old item before prepare — else ExoPlayer can hang the sheet.
+    // Stop the old media item before preparing its replacement on the same preview surface.
     LaunchedEffect(draft.videoUri, pickGeneration) {
         previewError = null
+        resumePreview = false
         positionMs = 0L
         durationMs = 0L
         isPlaying = false
@@ -210,6 +232,8 @@ fun ElementEditorSheet(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
+            resumePreview = false
+            player.pause()
             explicitNewPick = true
             pickGeneration++
             // Reset duration so UI does not keep old length while new file prepares.
@@ -240,6 +264,8 @@ fun ElementEditorSheet(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -278,15 +304,14 @@ fun ElementEditorSheet(
 
                 VideoPreview(
                     player = player,
-                    mediaKey = draft.videoUri.orEmpty() + ":" + pickGeneration,
                     isPlaying = isPlaying,
                     positionMs = positionMs,
                     durationMs = durationMs,
                     speed = speed,
                     onTogglePlay = {
-                        if (player.isPlaying) {
+                        if (player.playWhenReady) {
                             player.pause()
-                        } else {
+                        } else if (player.mediaItemCount > 0) {
                             player.play()
                         }
                     },
@@ -305,6 +330,10 @@ fun ElementEditorSheet(
                     onClick = {
                         // C-241: no vibration on «Загрузить видео».
                         if (!busy && guardMediaDiskOrRaise(raiseHardDisk)) {
+                            resumePreview = false
+                            player.pause()
+                            focusManager.clearFocus()
+                            keyboard?.hide()
                             pickVideo.launch(arrayOf("video/*"))
                         }
                     },
@@ -368,9 +397,15 @@ fun ElementEditorSheet(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCancel, enabled = !busy) {
+                TextButton(
+                    onClick = { if (copyState.busy) copyController.cancel() else onCancel() },
+                    enabled = !backendSaving,
+                ) {
                     Text(
-                        text = stringResource(R.string.elements_editor_cancel),
+                        text = stringResource(
+                            if (copyState.busy) R.string.elements_editor_copy_cancel
+                            else R.string.elements_editor_cancel,
+                        ),
                         color = Color.White.copy(alpha = 0.6f),
                         // C-161: Cancel/Save text 1.5× (default ~14sp → 21sp).
                         fontSize = 15.sp,
@@ -389,7 +424,9 @@ fun ElementEditorSheet(
                     }
                 }) {
                     Text(
-                        text = stringResource(R.string.elements_editor_save),
+                        text = stringResource(
+                            if (busy) R.string.elements_editor_saving else R.string.elements_editor_save,
+                        ),
                         color = AtelierColors.Flame,
                         fontSize = 15.sp,
                         fontFamily = MdFonts.Display,
@@ -398,7 +435,6 @@ fun ElementEditorSheet(
             }
         }
     }
-    OwnedMediaCopyDialog(copyController)
 }
 
 @Composable
@@ -450,7 +486,6 @@ private fun NameField(
 @Composable
 private fun VideoPreview(
     player: ExoPlayer,
-    mediaKey: String,
     isPlaying: Boolean,
     positionMs: Long,
     durationMs: Long,
@@ -471,29 +506,23 @@ private fun VideoPreview(
             .background(Color(0xFF05060C))
             .border(1.dp, Color.White.copy(alpha = 0.10f), VideoShape),
     ) {
-        // C-246: remount PlayerView when URI changes so replace does not stick on old surface.
-        key(mediaKey) {
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // C-221: no Material ripple flash on video Play/Stop tap.
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onTogglePlay,
-                    ),
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        this.player = player
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        setShutterBackgroundColor(android.graphics.Color.parseColor("#05060C"))
-                        setKeepContentOnPlayerReset(true)
-                    }
-                },
-                update = { view -> if (view.player !== player) view.player = player },
-            )
-        }
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onTogglePlay,
+                ),
+            factory = { ctx ->
+                (LayoutInflater.from(ctx).inflate(R.layout.element_editor_player, null) as PlayerView).apply {
+                    this.player = player
+                    setShutterBackgroundColor(android.graphics.Color.parseColor("#05060C"))
+                }
+            },
+            update = { view -> if (view.player !== player) view.player = player },
+            onRelease = { view -> view.player = null },
+        )
 
         // Bottom scrim for transport legibility.
         Box(

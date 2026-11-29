@@ -19,11 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.midnightdancer.app.R
+import com.midnightdancer.app.ui.components.CatalogDeleteDialog
 import com.midnightdancer.app.ui.components.CatalogToolbar
+import com.midnightdancer.app.ui.components.CatalogTrashButton
 import com.midnightdancer.app.ui.elements.AtelierColors
 import com.midnightdancer.app.ui.motion.interactiveSpringPress
 import com.midnightdancer.app.ui.motion.rememberMdHaptics
@@ -94,46 +93,14 @@ fun KineticVaultScreen(
         )
     }
 
-    // 5.1: confirm before removing a choreography from the vault.
     pendingDelete?.let { item ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            containerColor = Color(0xFF12131A),
-            title = {
-                Text(
-                    text = "Удалить хореографию?",
-                    color = Color.White,
-                    fontFamily = MdFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Text(
-                    text = "Хореография «${item.title}» будет удалена без возможности восстановления.",
-                    color = Color.White.copy(alpha = 0.75f),
-                    fontFamily = MdFonts.Display,
-                    fontSize = 14.sp,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDelete = null
-                        onIntent(ChoreographyIntent.DeleteItem(item.id))
-                    },
-                ) {
-                    Text("Удалить", color = AtelierColors.Flame, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) {
-                    Text(
-                        "Отмена",
-                        color = Color.White.copy(alpha = 0.7f),
-                        fontSize = 15.sp,
-                        fontFamily = MdFonts.Display,
-                    )
-                }
+        CatalogDeleteDialog(
+            title = stringResource(R.string.catalog_delete_choreography_title),
+            message = stringResource(R.string.catalog_delete_choreography_message, item.title),
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onIntent(ChoreographyIntent.DeleteItem(item.id))
             },
         )
     }
@@ -327,14 +294,10 @@ private fun VaultCard(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = "Удалить",
-                        tint = AtelierColors.Flame,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                CatalogTrashButton(
+                    label = stringResource(R.string.catalog_delete_choreography_action, item.title),
+                    onClick = onDelete,
+                )
             }
 
             Row(

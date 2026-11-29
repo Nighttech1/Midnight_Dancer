@@ -74,6 +74,26 @@ class ChoreographyFreePolicyTest {
         assertNull(component.uiState.value.creationBlockedMessage)
     }
 
+    @Test fun failedRehearsalCleanupReportsPartialSuccessWithoutReusingId() {
+        val (initial, id) = upsertSnapshot(ChoreographyUiState(items = emptyList()), null,
+            ChoreographySnapshot("Old", "Salsa"))
+        val persister = object : ChoreographyVaultPersister {
+            var raw = encodeVaultItems(initial.items)
+            override fun readRaw(): String = raw
+            override fun writeRaw(json: String) { raw = json }
+        }
+        val component = DefaultChoreographyComponent(DefaultComponentContext(LifecycleRegistry()),
+            vaultPersister = persister, creationAccess = CreationAccessPolicy { true },
+            deletedObserver = { removed -> check(removed == id); error("settings unavailable") })
+        component.deleteItem(id)
+        assertTrue(decodeVaultItems(persister.raw).isEmpty())
+        assertTrue(component.uiState.value.items.isEmpty())
+        assertNotNull(component.uiState.value.creationBlockedMessage)
+
+        component.openNewSequenceEditor("Replacement", "Salsa")
+        assertNotEquals(id, component.uiState.value.items.single().id)
+    }
+
     @Test fun proCopyCommitsExactlyOnceWithObservableVault() {
         val (initial, sourceId) = upsertSnapshot(ChoreographyUiState(items = emptyList()), null,
             ChoreographySnapshot("Source", "Salsa"))

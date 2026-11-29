@@ -13,6 +13,7 @@ import com.midnightdancer.core.data.migrate.migrateIosLegacyCatalog
 import com.midnightdancer.core.data.prefs.USER_PREFS_DATA_STORE_FILE_NAME
 import com.midnightdancer.core.data.prefs.di.prefsKoinModule
 import com.midnightdancer.core.data.storage.createDeviceStorage
+import com.midnightdancer.core.domain.settings.ChoreographyDeletedObserver
 import com.midnightdancer.core.domain.settings.CreationAccessPolicy
 import com.midnightdancer.core.domain.storage.DeviceStorage
 import com.midnightdancer.core.domain.styles.ManageDanceStyles
@@ -53,6 +54,11 @@ object IosLibraryBootstrap {
                         module {
                             single<CreationAccessPolicy> { checkNotNull(creationPolicy) }
                             single<ChoreographyVaultPersister> { IosChoreographyVaultPersister(get()) }
+                            single<ChoreographyDeletedObserver> {
+                                ChoreographyDeletedObserver { id ->
+                                    runBlocking { IosRehearsalSettingsStore.delete(id) }
+                                }
+                            }
                             single<SavedSetsPersister> { IosSavedSetsPersister(get()) }
                             single<DeviceStorage> { createDeviceStorage() }
                             single<ExchangeZipUseCase> {

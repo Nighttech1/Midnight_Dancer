@@ -73,6 +73,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Size
 import com.midnightdancer.app.R
+import com.midnightdancer.app.ui.components.CatalogTrashButton
 import com.midnightdancer.app.ui.motion.FlameGoldWhiteShimmer
 import com.midnightdancer.app.ui.motion.interactiveSpringPress
 import com.midnightdancer.app.ui.motion.rememberMdHaptics
@@ -91,6 +92,8 @@ fun KineticElementCard(
     onPlay: () -> Unit,
     onOpen: () -> Unit,
     onTogglePin: () -> Unit,
+    onDelete: () -> Unit,
+    deleteEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // Pinned → Flame orange rim that springs in (slight overshoot) instead of fading linearly.
@@ -132,6 +135,9 @@ fun KineticElementCard(
                 bpmLabel = bpmLabel,
                 pinned = card.pinned,
                 onTogglePin = onTogglePin,
+                deleteLabel = stringResource(R.string.catalog_delete_element_action, card.title),
+                deleteEnabled = deleteEnabled,
+                onDelete = onDelete,
                 modifier = Modifier.zIndex(2f),
             )
             // Cover / play zone opens editor; pin stays outside this clickable.
@@ -496,12 +502,15 @@ private fun CardHud(
     @Suppress("UNUSED_PARAMETER") bpmLabel: String,
     pinned: Boolean,
     onTogglePin: () -> Unit,
+    deleteLabel: String,
+    deleteEnabled: Boolean,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(10.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -547,6 +556,7 @@ private fun CardHud(
             pinned = pinned,
             onClick = onTogglePin,
         )
+        CatalogTrashButton(label = deleteLabel, onClick = onDelete, enabled = deleteEnabled)
     }
 }
 
@@ -570,7 +580,7 @@ private fun PinFlag(
     // C-211: plain clickable consumes the tap so parent/cover never opens editor.
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
