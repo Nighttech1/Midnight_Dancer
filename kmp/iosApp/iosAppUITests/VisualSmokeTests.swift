@@ -15,6 +15,43 @@ final class VisualSmokeTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    private func revealEditorControl(
+        _ control: XCUIElement, app: XCUIApplication, towardEarlierContent: Bool
+    ) -> Bool {
+        let editorScroll = app.scrollViews.containing(.button, identifier: "element.preview.play").firstMatch
+        let viewport: XCUIElement = editorScroll.exists && !editorScroll.frame.isEmpty ? editorScroll : app
+        for _ in 0..<6 {
+            if control.isHittable { return true }
+            let frame = control.frame
+            let dragDown = frame.isEmpty ? towardEarlierContent : frame.midY < viewport.frame.midY
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: dragDown ? 0.36 : 0.61))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: dragDown ? 0.61 : 0.36))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        return control.isHittable
+    }
+
+    private func assertHittable(_ control: XCUIElement, name: String, app: XCUIApplication) {
+        guard !control.isHittable else { return }
+        capture("\(name)-not-hittable", app: app)
+        let details = XCTAttachment(string: "\(control.debugDescription)\n\(app.debugDescription)")
+        details.name = "\(name) accessibility"
+        details.lifetime = .keepAlways
+        add(details)
+        XCTFail("\(name) must be in the visible area and available to tap")
+    }
+
+    private func backgroundAndActivate(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 8), .completed,
+                       "Home must send the app to the background before foreground activation")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+    }
+
     func testColdSplashTransitionAndFiveTabsAndSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -281,33 +318,47 @@ final class VisualSmokeTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [readyToPlay], timeout: 10), .completed)
         let halfSpeed = app.buttons["element.preview.speed.0"]
-        for _ in 0..<3 where !halfSpeed.isHittable { app.swipeUp() }
-        XCTAssertTrue(halfSpeed.isHittable)
+        _ = revealEditorControl(halfSpeed, app: app, towardEarlierContent: false)
+        assertHittable(halfSpeed, name: "element-preview-speed", app: app)
         halfSpeed.tap()
-        XCTAssertTrue(play.isHittable)
+        _ = revealEditorControl(play, app: app, towardEarlierContent: true)
+        assertHittable(play, name: "element-preview-play-before-home", app: app)
         play.tap()
-        XCUIDevice.shared.press(.home)
-        app.activate()
+        XCTAssertEqual(play.label, "Пауза")
+
+        backgroundAndActivate(app)
         let resumed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", "Пауза"), object: play
         )
         XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 4), .completed)
+        _ = revealEditorControl(play, app: app, towardEarlierContent: true)
+        assertHittable(play, name: "element-preview-pause-after-home", app: app)
         play.tap()
-        XCUIDevice.shared.press(.home)
-        app.activate()
         XCTAssertEqual(play.label, "Воспроизвести видео")
 
-        app.buttons["element.cancel"].tap()
+        backgroundAndActivate(app)
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "The saved element editor must remain open")
+        XCTAssertEqual(play.label, "Воспроизвести видео")
+
+        let cancel = app.buttons["element.cancel"]
+        assertHittable(cancel, name: "element-editor-cancel", app: app)
+        cancel.tap()
         let trash = app.buttons["Удалить \(title)"]
         XCTAssertTrue(trash.waitForExistence(timeout: 10))
+        assertHittable(trash, name: "element-card-trash", app: app)
         trash.tap()
         let dialog = app.alerts["Удалить элемент?"]
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
-        dialog.buttons["Отмена"].tap()
+        let cancelDeletion = dialog.buttons["Отмена"]
+        assertHittable(cancelDeletion, name: "element-delete-cancel", app: app)
+        cancelDeletion.tap()
         XCTAssertTrue(card.exists)
+        assertHittable(trash, name: "element-card-trash-after-cancel", app: app)
         trash.tap()
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
-        dialog.buttons["Удалить"].tap()
+        let confirmDeletion = dialog.buttons["Удалить"]
+        assertHittable(confirmDeletion, name: "element-delete-confirm", app: app)
+        confirmDeletion.tap()
         let removed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: card
         )
