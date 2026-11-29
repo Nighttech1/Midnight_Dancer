@@ -340,6 +340,12 @@ workflows:
       - kmp/androidApp/build/outputs/**/androidTest-results/**
 
   ios-kmp-simulator-visual-qa:
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: qa/ios-catalog-20261129
+          include: true
     name: KMP iPhone Simulator visual QA (screenshots, not TestFlight)
     instance_type: mac_mini_m2
     max_build_duration: 120
