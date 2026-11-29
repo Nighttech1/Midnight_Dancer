@@ -7,3 +7,4 @@
 - Architecture / rehearsal_architect confirmed Android Flutter startup migration is missing and mapped the data sources and safe upgrade test.
 - Orchestrator / root implemented shared persistent deletion, integrated both platforms, and triggered iOS QA and signing on separate build branches after the manual branch picker failed.
 - Android migration source, review, package-signature compatibility, fixture upgrade and persisted state verified on a disposable emulator. Apple verified upload 23, and RuStore requires operator sign-in.
+- iOS SwiftUI / ios_editor split deletion from lifecycle verification and switched the simulator via Settings. Root verified both passed in XCTest; the narrowed job failed only the full-suite screenshot checklist.
