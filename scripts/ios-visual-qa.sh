@@ -82,6 +82,7 @@ xcodebuild -project "$PROJECT" -scheme iosApp -configuration Debug \
   -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath "$DERIVED" \
   -resultBundlePath "$OUT/VisualSmoke.xcresult" -parallel-testing-enabled NO \
   -only-testing:iosAppUITests/VisualSmokeTests/testPhotoImportAndCatalogControlsAfterRestart \
+  -only-testing:iosAppUITests/VisualSmokeTests/testElementCatalogDeleteCancelAndConfirm \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
   test-without-building 2>&1 | tee "$OUT/tests.log"
 TEST_STATUS=$?
