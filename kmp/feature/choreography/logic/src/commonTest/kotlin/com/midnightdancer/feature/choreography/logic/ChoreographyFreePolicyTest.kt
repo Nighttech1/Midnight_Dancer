@@ -43,6 +43,37 @@ class ChoreographyFreePolicyTest {
         assertTrue(component.stack.value.active.instance is ChoreographyComponent.Child.SequenceEditor)
     }
 
+    @Test fun deleteKeepsVaultUntilWriteSucceedsAndPreservesOtherClips() {
+        val (first, id) = upsertSnapshot(ChoreographyUiState(items = emptyList()), null,
+            ChoreographySnapshot("Delete me", "Salsa"))
+        val (initial, survivor) = upsertSnapshot(first, null,
+            ChoreographySnapshot("Keep me", "Salsa",
+                elementClips = listOf(EditorClip("Video", 5000, "video.mp4")),
+                musicClips = listOf(EditorClip("Music", 5000, "song.mp3")),
+            ))
+        val persister = object : ChoreographyVaultPersister {
+            var raw = encodeVaultItems(initial.items)
+            var fail = true
+            override fun readRaw(): String = raw
+            override fun writeRaw(json: String) {
+                check(!fail)
+                raw = json
+            }
+        }
+        val component = DefaultChoreographyComponent(DefaultComponentContext(LifecycleRegistry()),
+            vaultPersister = persister, creationAccess = CreationAccessPolicy { true })
+        component.deleteItem(id)
+        assertEquals(initial.items, component.uiState.value.items)
+        assertNotNull(component.uiState.value.creationBlockedMessage)
+
+        persister.fail = false
+        component.deleteItem(id)
+        val remaining = initial.items.filter { it.id == survivor }
+        assertEquals(remaining, component.uiState.value.items)
+        assertEquals(remaining, decodeVaultItems(persister.raw))
+        assertNull(component.uiState.value.creationBlockedMessage)
+    }
+
     @Test fun proCopyCommitsExactlyOnceWithObservableVault() {
         val (initial, sourceId) = upsertSnapshot(ChoreographyUiState(items = emptyList()), null,
             ChoreographySnapshot("Source", "Salsa"))

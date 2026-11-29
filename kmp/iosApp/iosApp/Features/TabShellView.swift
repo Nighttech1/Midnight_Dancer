@@ -17,6 +17,8 @@ struct TabShellView: View {
                 onFilter: actions.elementsFilter,
                 onSort: actions.elementsSort,
                 onPlay: actions.elementsPlay,
+                onPin: actions.elementsPin,
+                onDelete: actions.elementsDelete,
                 onOpenDetail: actions.elementsOpenDetail,
                 onCloseDetail: actions.elementsCloseDetail,
                 onSave: actions.elementsSave
@@ -97,6 +99,8 @@ struct TabFeatureActions {
     var elementsFilter: (String?) -> Void = { _ in }
     var elementsSort: (Bool) -> Void = { _ in }
     var elementsPlay: (String) -> Void = { _ in }
+    var elementsPin: (String) -> Void = { _ in }
+    var elementsDelete: (String) -> Void = { _ in }
     var elementsOpenDetail: (String) -> Void = { _ in }
     var elementsCloseDetail: () -> Void = {}
     var elementsSave: (ElementEditorSnapshot) -> Void = { _ in }

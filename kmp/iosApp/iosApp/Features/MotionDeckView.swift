@@ -18,6 +18,7 @@ struct MotionDeckView: View {
     var onSeek: (String, Float) -> Void
 
     @StateObject private var playback = MusicPlaybackController()
+    @State private var pendingDeletion: CatalogDeletion?
     @State private var choosingFile = false
     @State private var importing = false
     @State private var importError: String?
@@ -99,6 +100,9 @@ struct MotionDeckView: View {
                 }
             }
         }
+        .catalogDeletionAlert("Удалить трек?", pending: $pendingDeletion, message: { title in
+            "Трек «\(title)» исчезнет из каталога. Музыка в сохранённых хореографиях останется доступна."
+        }, delete: onDelete)
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.audio], allowsMultipleSelection: false) { result in
             switch result {
             case .success(let urls): if let url = urls.first { importAudio(url) }
@@ -146,6 +150,10 @@ struct MotionDeckView: View {
                     .buttonStyle(.plain)
                     .disabled(snapshot.saving)
                     .accessibilityIdentifier("music.edit.\(track.id)")
+                    CatalogTrashButton(title: track.title, accessibilityID: "music.delete.\(track.id)") {
+                        pendingDeletion = CatalogDeletion(id: track.id, title: track.title)
+                    }
+                    .disabled(snapshot.saving)
                 }
                 HStack {
                     Text("\(track.style) · \(track.durationLabel) · \(track.weightLabel)")
@@ -180,8 +188,5 @@ struct MotionDeckView: View {
             )
         .buttonStyle(.plain)
         .accessibilityIdentifier("music.track.\(track.id)")
-        .contextMenu {
-            Button("Удалить", role: .destructive) { onDelete(track.id) }.disabled(snapshot.saving)
-        }
     }
 }

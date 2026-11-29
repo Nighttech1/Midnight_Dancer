@@ -123,6 +123,21 @@ class RoomCatalogRepositoryTest : KoinTest {
         assertEquals(existing, repository.load())
     }
 
+    @Test
+    fun deletingPinnedMoveClearsThePinAndKeepsOtherCatalogRows() = runTest {
+        val repository = get<RoomCatalogRepository>()
+        val original = DomainJson.decodeAppData(goldenJson)
+        repository.save(original)
+
+        repository.deleteMove("move-basic")
+
+        val result = repository.load()
+        val style = original.danceStyles.single()
+        assertEquals(original.copy(danceStyles = listOf(
+            style.copy(currentMoveId = null, moves = style.moves.filterNot { it.id == "move-basic" }),
+        )), result)
+    }
+
     @Before
     fun setUp() {
         bindCatalogDatabaseContext(ApplicationProvider.getApplicationContext())

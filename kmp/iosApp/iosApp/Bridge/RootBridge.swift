@@ -143,6 +143,8 @@ final class RootBridge: ObservableObject {
         IosCatalogActions.shared.sortElements(component: elementsRef, alphabetical: alphabetical)
     }
     func elementsPlay(_ id: String) { elementsRef?.playCard(cardId: id) }
+    func elementsPin(_ id: String) { elementsRef?.togglePin(cardId: id) }
+    func elementsDelete(_ id: String) { elementsRef?.deleteElement(id: id) }
     func elementsOpenDetail(_ id: String) { elementsRef?.openDetail(cardId: id) }
     func elementsCloseDetail() { elementsRef?.closeEditor() }
 
@@ -782,7 +784,8 @@ final class RootBridge: ObservableObject {
             masteryPercent: Int(card.masteryPercent),
             coverUrl: card.coverUrl,
             description: card.description,
-            kindLabel: kindLabel
+            kindLabel: kindLabel,
+            pinned: card.pinned
         )
     }
 

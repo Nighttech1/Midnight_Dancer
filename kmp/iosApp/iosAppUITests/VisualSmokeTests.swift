@@ -275,6 +275,43 @@ final class VisualSmokeTests: XCTestCase {
         card.tap()
         XCTAssertTrue(play.waitForExistence(timeout: 12))
         capture("17-photo-reopened-after-restart", app: app)
+
+        let readyToPlay = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "enabled == true"), object: play
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [readyToPlay], timeout: 10), .completed)
+        let halfSpeed = app.buttons["element.preview.speed.0"]
+        for _ in 0..<3 where !halfSpeed.isHittable { app.swipeUp() }
+        XCTAssertTrue(halfSpeed.isHittable)
+        halfSpeed.tap()
+        XCTAssertTrue(play.isHittable)
+        play.tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        let resumed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Пауза"), object: play
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 4), .completed)
+        play.tap()
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertEqual(play.label, "Воспроизвести видео")
+
+        app.buttons["element.cancel"].tap()
+        let trash = app.buttons["Удалить \(title)"]
+        XCTAssertTrue(trash.waitForExistence(timeout: 10))
+        trash.tap()
+        let dialog = app.alerts["Удалить элемент?"]
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        dialog.buttons["Отмена"].tap()
+        XCTAssertTrue(card.exists)
+        trash.tap()
+        XCTAssertTrue(dialog.waitForExistence(timeout: 5))
+        dialog.buttons["Удалить"].tap()
+        let removed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: card
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 10), .completed)
     }
 
 }

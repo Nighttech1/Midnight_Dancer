@@ -44,6 +44,8 @@ struct ContentView: View {
             elementsFilter: { bridge.elementsFilter($0) },
             elementsSort: { bridge.elementsSort($0) },
             elementsPlay: { bridge.elementsPlay($0) },
+            elementsPin: { bridge.elementsPin($0) },
+            elementsDelete: { bridge.elementsDelete($0) },
             elementsOpenDetail: { bridge.elementsOpenDetail($0) },
             elementsCloseDetail: { bridge.elementsCloseDetail() },
             elementsSave: { bridge.elementsSave($0) },

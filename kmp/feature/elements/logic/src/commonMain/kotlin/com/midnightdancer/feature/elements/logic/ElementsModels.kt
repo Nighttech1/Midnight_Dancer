@@ -112,6 +112,7 @@ sealed interface ElementsIntent {
     /** Open editor sheet: [cardId] null → new element draft. */
     data class OpenEditor(val cardId: String?) : ElementsIntent
     data class UpdateEditorDraft(val draft: ElementEditorDraft) : ElementsIntent
+    data class DeleteElement(val id: String) : ElementsIntent
     data object SaveElement : ElementsIntent
     data object CloseEditor : ElementsIntent
 

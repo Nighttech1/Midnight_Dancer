@@ -15,6 +15,7 @@ struct ElementEditSheet: View {
     @State private var photo: PhotosPickerItem?
     @State private var choosingFile = false
     @State private var importing = false
+    @State private var showCopyStatus = false
     @State private var submitted = false
     @State private var importTask: Task<Void, Never>?
     @State private var importError: String?
@@ -78,6 +79,12 @@ struct ElementEditSheet: View {
                 return try await OwnedElementVideo.importFile(transfer.url, requiresSecurityScope: false)
             }
         }
+        .task(id: importing) {
+            showCopyStatus = false
+            guard importing else { return }
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { showCopyStatus = true }
+        }
         .onChange(of: saving) { value in
             if !value { submitted = false }
         }
@@ -132,7 +139,10 @@ struct ElementEditSheet: View {
 
     @ViewBuilder private var videoPreview: some View {
         if let media = draft.videoUri, let url = OwnedElementVideo.resolve(media) {
-            ElementVideoPreview(url: url, tint: flame, suspended: busy || choosingFile)
+            ElementVideoPreview(
+                url: url, tint: flame, suspended: busy || choosingFile,
+                canResumeAfterLock: draft.cardId != nil && pendingVideo == nil
+            )
                 .id(url)
                 .accessibilityElement(children: .contain)
                 .accessibilityElement(children: .contain)
@@ -240,11 +250,6 @@ struct ElementEditSheet: View {
 
     private var editorFooter: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if busy {
-                ProgressView(importing ? "Копирую видео…" : "Сохраняю элемент…")
-                    .font(MdType.bodyMedium)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
             if let message = importError ?? saveError {
                 Text(message)
                     .font(MdType.bodyMedium)
@@ -253,7 +258,15 @@ struct ElementEditSheet: View {
                     .accessibilityIdentifier("element.error")
             }
             HStack(spacing: 12) {
-                Spacer()
+                if (importing && showCopyStatus) || saving {
+                    ProgressView(importing ? "Копирую видео…" : "Сохраняю элемент…")
+                        .controlSize(.small)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("element.copyInProgress")
+                }
+                Spacer(minLength: 0)
                 Button("Отмена", action: cancel)
                     .buttonStyle(.plain)
                     .font(MdType.bodyLarge)
@@ -331,6 +344,7 @@ private struct ElementVideoPreview: View {
     let url: URL
     let tint: Color
     let suspended: Bool
+    let canResumeAfterLock: Bool
 
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var playback = ElementPreviewPlayback()
@@ -370,7 +384,18 @@ private struct ElementVideoPreview: View {
             }
         }
         .onAppear { playback.load(url) }
-        .onChange(of: scenePhase) { if $0 != .active { playback.pause() } }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .active:
+                playback.resumeAfterActivation(allowed: canResumeAfterLock && !suspended)
+            case .inactive:
+                playback.suspendForScene(allowed: canResumeAfterLock && !suspended)
+            case .background:
+                playback.suspendForScene(allowed: canResumeAfterLock && !suspended, background: true)
+            @unknown default:
+                playback.pause()
+            }
+        }
         .onChange(of: suspended) { if $0 { playback.pause() } }
         .onDisappear { playback.unload() }
     }
@@ -453,6 +478,8 @@ private final class ElementPreviewPlayback: ObservableObject {
     private var seeking = false
     private var seekGeneration = 0
     private var ended = false
+    private var resumePending = false
+    private var enteredBackground = false
 
     func load(_ url: URL) {
         unload()
@@ -514,8 +541,27 @@ private final class ElementPreviewPlayback: ObservableObject {
     }
 
     func pause() {
+        resumePending = false
+        enteredBackground = false
         wantsToPlay = false
         player.pause()
+    }
+
+    func suspendForScene(allowed: Bool, background: Bool = false) {
+        resumePending = allowed && (resumePending || (wantsToPlay && !scrubbing && !ended))
+        enteredBackground = enteredBackground || background
+        wantsToPlay = false
+        player.pause()
+    }
+
+    func resumeAfterActivation(allowed: Bool) {
+        let shouldResume = allowed && resumePending && enteredBackground && ready && !ended
+        resumePending = false
+        enteredBackground = false
+        if shouldResume {
+            wantsToPlay = true
+            playIfReady()
+        }
     }
 
     func setSpeed(_ value: Float) {

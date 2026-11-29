@@ -11,6 +11,8 @@ struct KineticVaultView: View {
     var onOpen: (String) -> Void
     var onDelete: (String) -> Void
 
+    @State private var pendingDeletion: CatalogDeletion?
+
     var body: some View {
         ZStack {
             MdNeonAtmosphere(accent: MdColor.neonMagenta)
@@ -53,48 +55,60 @@ struct KineticVaultView: View {
                                 .padding(.vertical, 16)
                         }
                         ForEach(snapshot.items) { item in
-                            Button {
-                                onOpen(item.id)
-                                MdHaptics.perform(.mediumImpact)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.title)
-                                        .font(MdType.bodyLarge.weight(.semibold))
-                                        .foregroundStyle(MdColor.textPrimary)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    HStack {
-                                        Text("\(item.style) · \(item.trackName) · \(item.durationLabel)")
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(MdColor.textSecondary)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        if !item.tag.isEmpty {
-                                            Text(item.tag)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(MdColor.neonOrange)
-                                        }
-                                    }
-                                }
-                                .padding(14)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 14)
-                                        .fill(MdColor.surfaceElevated)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 14)
-                                                .stroke(MdColor.surfaceBorder, lineWidth: 1)
-                                        )
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Удалить", role: .destructive) { onDelete(item.id) }
-                            }
+                            choreographyCard(item)
                         }
                     }
                     .padding(.horizontal, MdChrome.contentHorizontalPadding)
                     .padding(.bottom, 96)
                 }
             }
+        }
+        .catalogDeletionAlert("Удалить хореографию?", pending: $pendingDeletion, message: { title in
+            "Комбинация «\(title)» и её настройки отработки будут удалены. Исходные элементы и музыка останутся в каталоге."
+        }, delete: onDelete)
+    }
+
+    private func choreographyCard(_ item: VaultItemSnapshot) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                onOpen(item.id)
+                MdHaptics.perform(.mediumImpact)
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.title)
+                        .font(MdType.bodyLarge.weight(.semibold))
+                        .foregroundStyle(MdColor.textPrimary)
+                        .lineLimit(2)
+                    HStack {
+                        Text("\(item.style) · \(item.trackName) · \(item.durationLabel)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(MdColor.textSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 2)
+                        if !item.tag.isEmpty {
+                            Text(item.tag)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(MdColor.neonOrange)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            CatalogTrashButton(title: item.title, accessibilityID: "choreo.delete.\(item.id)") {
+                pendingDeletion = CatalogDeletion(id: item.id, title: item.title)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .background(MdColor.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(MdColor.surfaceBorder)
+                .allowsHitTesting(false)
         }
     }
 }

@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 interface ElementsComponent {
     val uiState: StateFlow<ElementsUiState>
@@ -48,6 +50,7 @@ interface ElementsComponent {
     ) = onIntent(ElementsIntent.UpdateEditorDraft(
         ElementEditorDraft(cardId, title, styleId, tag, videoUri, description, masteryPercent, durationMs),
     ))
+    fun deleteElement(id: String) = onIntent(ElementsIntent.DeleteElement(id))
     fun saveElement() = onIntent(ElementsIntent.SaveElement)
     fun closeEditor() = onIntent(ElementsIntent.CloseEditor)
 }
@@ -117,6 +120,7 @@ class DefaultElementsComponent(
                 }
             ElementsIntent.CloseEditor -> hideEditor()
             ElementsIntent.SaveElement -> saveEditor()
+            is ElementsIntent.DeleteElement -> deleteElementFromCatalog(intent.id)
             is ElementsIntent.TogglePin ->
                 _uiState.update { current ->
                     val target = current.catalogCards.find { it.id == intent.cardId }
@@ -201,6 +205,7 @@ class DefaultElementsComponent(
             }
             current.copy(
                 editor = draft,
+                saveError = null,
                 detailCardId = existing?.id,
                 playingCardId = null,
             )
@@ -212,6 +217,7 @@ class DefaultElementsComponent(
         _uiState.update { it.copy(editor = null, detailCardId = null, playingCardId = null) }
     }
 
+    @OptIn(ExperimentalUuidApi::class)
     private fun saveEditor() {
         val current = _uiState.value
         if (current.saving) return
@@ -222,15 +228,14 @@ class DefaultElementsComponent(
             ?: draft.styleId.ifBlank { current.selectedStyle.id }
         val styleName = current.styles.firstOrNull { it.id == styleId }?.name ?: current.selectedStyle.name
         val old = current.catalogCards.firstOrNull { it.id == draft.cardId }
-        var n = current.catalogCards.size + 1
-        while (current.catalogCards.any { it.id == "new-element-$n" }) n++
+        val n = current.catalogCards.size + 1
         val card = if (old != null) old.copy(
             title = draft.title.trim().ifBlank { old.title }, levelLabel = tag, category = tag, tags = tags,
             description = draft.description, masteryPercent = draft.masteryPercent.coerceIn(0, 100), styleId = styleId,
             videoUri = draft.videoUri ?: old.videoUri, coverUrl = draft.videoUri ?: old.videoUri ?: old.coverUrl,
             durationLabel = if (draft.durationMs > 0L) com.midnightdancer.core.domain.media.ElementDurationCodec.formatLabel(draft.durationMs) else old.durationLabel,
         ) else ElementCard(
-            id = "new-element-$n", title = draft.title.trim().ifBlank { "Новый элемент $n" },
+            id = "new-element-${Uuid.random()}", title = draft.title.trim().ifBlank { "Новый элемент $n" },
             levelLabel = tag, category = tag, tags = tags,
             durationLabel = com.midnightdancer.core.domain.media.ElementDurationCodec.formatLabel(draft.durationMs),
             masteryPercent = draft.masteryPercent.coerceIn(0, 100), coverUrl = draft.videoUri,
@@ -267,6 +272,32 @@ class DefaultElementsComponent(
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
             } catch (_: Exception) {
                 _uiState.update { it.copy(saving = false, saveError = "Не удалось сохранить элемент. Данные не заменены. Попробуйте снова.") }
+            }
+        }
+    }
+
+    private fun deleteElementFromCatalog(id: String) {
+        val current = _uiState.value
+        if (current.saving || current.catalogCards.none { it.id == id }) return
+        if (!_uiState.compareAndSet(current, current.copy(saving = true, saveError = null))) return
+        scope.launch {
+            try {
+                withContext(NonCancellable + Dispatchers.Default) { saveAppData?.deleteMove(id) }
+                _uiState.update { latest ->
+                    latest.copy(
+                        catalogCards = latest.catalogCards.filterNot { it.id == id },
+                        editor = latest.editor?.takeUnless { it.cardId == id },
+                        detailCardId = latest.detailCardId?.takeUnless { it == id },
+                        playingCardId = latest.playingCardId?.takeUnless { it == id },
+                        saving = false,
+                    ).recomputeVisible()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(saving = false, saveError = "Не удалось удалить элемент. Попробуйте снова.")
+                }
             }
         }
     }

@@ -10,9 +10,13 @@ struct ElementsAtelierView: View {
     var onFilter: (String?) -> Void
     var onSort: (Bool) -> Void
     var onPlay: (String) -> Void
+    var onPin: (String) -> Void
+    var onDelete: (String) -> Void
     var onOpenDetail: (String) -> Void
     var onCloseDetail: () -> Void
     var onSave: (ElementEditorSnapshot) -> Void
+
+    @State private var pendingDeletion: CatalogDeletion?
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -30,6 +34,14 @@ struct ElementsAtelierView: View {
                     alphabetical: snapshot.sortAlphabetically, tagTint: .white,
                     onSearch: onSearch, onFilter: onFilter, onSort: onSort
                 )
+                if snapshot.editor == nil, let error = snapshot.saveError {
+                    Text(error)
+                        .font(MdType.bodyMedium)
+                        .foregroundStyle(MdColor.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, MdChrome.contentHorizontalPadding)
+                        .accessibilityIdentifier("element.catalog.error")
+                }
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
                         ForEach(snapshot.cards) { card in
@@ -42,6 +54,9 @@ struct ElementsAtelierView: View {
                 }
             }
         }
+        .catalogDeletionAlert("Удалить элемент?", pending: $pendingDeletion, message: { title in
+            "Элемент «\(title)» исчезнет из каталога. Видео в сохранённых хореографиях останется доступно."
+        }, delete: onDelete)
         .fullScreenCover(isPresented: editorBinding) {
             if let draft = snapshot.editor {
                 ElementEditSheet(
@@ -156,7 +171,7 @@ struct ElementsAtelierView: View {
                     .fill(MdColor.surfaceElevated)
                     .overlay(
                         RoundedRectangle(cornerRadius: 16)
-                            .stroke(playing ? MdColor.neonOrange.opacity(0.6) : MdColor.surfaceBorder, lineWidth: 1)
+                            .stroke(playing || card.pinned ? MdColor.neonOrange.opacity(0.6) : MdColor.surfaceBorder, lineWidth: 1)
                     )
             )
         }
@@ -167,5 +182,25 @@ struct ElementsAtelierView: View {
                 MdHaptics.perform(.selection)
             }
         )
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                Button { onPin(card.id) } label: {
+                    Image(systemName: card.pinned ? "bookmark.fill" : "bookmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(card.pinned ? MdColor.neonOrange : .white)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(card.pinned ? "Открепить элемент" : "Закрепить элемент")
+                .accessibilityIdentifier("element.pin.\(card.id)")
+                CatalogTrashButton(title: card.title, accessibilityID: "element.delete.\(card.id)") {
+                    pendingDeletion = CatalogDeletion(id: card.id, title: card.title)
+                }
+            }
+            .background(.black.opacity(0.72), in: Capsule())
+            .disabled(snapshot.saving)
+            .padding(8)
+        }
     }
 }

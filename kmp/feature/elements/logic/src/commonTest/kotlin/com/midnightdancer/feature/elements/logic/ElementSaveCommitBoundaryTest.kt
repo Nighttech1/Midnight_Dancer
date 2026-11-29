@@ -19,6 +19,40 @@ class ElementSaveCommitBoundaryTest {
         checkSave(fail = true)
     }
 
+    @Test fun deleteWaitsForStorageAndCanBeRetriedAfterFailure() = runBlocking {
+        val lifecycle = LifecycleRegistry()
+        val save = DeferredElementSave()
+        val component = DefaultElementsComponent(DefaultComponentContext(lifecycle), saveAppData = save)
+        try {
+            save.release.complete(Unit)
+            component.openEditor(null)
+            component.saveElement()
+            val card = withTimeout(3000) { component.uiState.first { !it.saving } }.catalogCards.single()
+
+            component.deleteElement(card.id)
+            assertEquals(card.id, withTimeout(3000) { save.deleteEntered.await() })
+            assertEquals(listOf(card), component.uiState.value.catalogCards)
+            save.deleteResult.completeExceptionally(IllegalStateException("disk write failed"))
+            val failed = withTimeout(3000) { component.uiState.first { !it.saving } }
+            assertEquals(listOf(card), failed.catalogCards)
+            assertNotNull(failed.saveError)
+
+            save.deleteResult = CompletableDeferred(Unit)
+            component.deleteElement(card.id)
+            val deleted = withTimeout(3000) { component.uiState.first { !it.saving } }
+            assertTrue(deleted.catalogCards.isEmpty())
+            assertNull(deleted.saveError)
+
+            component.openEditor(null)
+            component.saveElement()
+            val replacement = withTimeout(3000) { component.uiState.first { !it.saving } }.catalogCards.single()
+            assertNotEquals(card.id, replacement.id)
+        } finally {
+            save.deleteResult.complete(Unit)
+            lifecycle.destroy()
+        }
+    }
+
     private suspend fun checkSave(fail: Boolean) {
         val lifecycle = LifecycleRegistry()
         val save = DeferredElementSave()
@@ -63,6 +97,8 @@ class ElementSaveCommitBoundaryTest {
         val entered = CompletableDeferred<Move>()
         val release = CompletableDeferred<Unit>()
         var calls = 0
+        val deleteEntered = CompletableDeferred<String>()
+        var deleteResult = CompletableDeferred<Unit>()
         override suspend fun upsertMove(styleId: String, move: Move) {
             calls++
             entered.complete(move)
@@ -73,7 +109,10 @@ class ElementSaveCommitBoundaryTest {
         override suspend fun upsertSong(song: Song) = error("Unexpected song")
         override suspend fun upsertStyle(style: DanceStyle) = error("Unexpected style replacement")
         override suspend fun upsertChoreography(choreography: Choreography) = error("Unexpected choreography")
-        override suspend fun deleteMove(id: String) = error("Unexpected delete")
+        override suspend fun deleteMove(id: String) {
+            deleteEntered.complete(id)
+            deleteResult.await()
+        }
         override suspend fun deleteSong(id: String) = error("Unexpected delete")
     }
 }

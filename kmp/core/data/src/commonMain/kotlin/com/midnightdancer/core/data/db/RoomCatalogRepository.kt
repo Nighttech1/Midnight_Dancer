@@ -234,7 +234,10 @@ class RoomCatalogRepository(
     }
 
     override suspend fun deleteMove(id: String) {
-        moves.deleteById(id)
+        db.withTransaction {
+            styles.clearPinnedMove(id)
+            moves.deleteById(id)
+        }
     }
 
     override suspend fun deleteSong(id: String) {

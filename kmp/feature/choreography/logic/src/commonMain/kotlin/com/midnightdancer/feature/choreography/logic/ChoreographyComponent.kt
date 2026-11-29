@@ -732,14 +732,31 @@ class DefaultChoreographyComponent(
             is ChoreographyIntent.CreateNamed -> openNewSequenceEditor(intent.name, intent.style, intent.tag)
             is ChoreographyIntent.OpenEditor -> openSequenceEditor(intent.id)
             is ChoreographyIntent.EditItem -> openSequenceEditor(intent.id)
+            is ChoreographyIntent.DeleteItem -> deleteVaultItem(intent.id)
             else -> {
                 _uiState.update { state ->
                     reduceHubState(state, intent, creationAccess?.canCreate(ownChoreographyCount(state.items)) != false)
                 }
                 persistVault(_uiState.value.items)
-                if (intent is ChoreographyIntent.DeleteItem) deletedObserver?.onDeleted(intent.id)
             }
         }
+    }
+
+    private fun deleteVaultItem(id: String) {
+        val current = _uiState.value.items
+        if (current.none { it.id == id }) return
+        val remaining = current.filterNot { it.id == id }
+        try {
+            vaultPersister?.writeRaw(encodeVaultItems(remaining))
+        } catch (_: Exception) {
+            _uiState.update {
+                it.copy(creationBlockedMessage = "Не удалось удалить хореографию. Попробуйте снова.")
+            }
+            return
+        }
+        _uiState.update { it.copy(items = remaining, creationBlockedMessage = null) }
+        ChoreographyVaultStore.replaceAll(remaining)
+        deletedObserver?.onDeleted(id)
     }
 
     private fun refreshPickerCatalog() {

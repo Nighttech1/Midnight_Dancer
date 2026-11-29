@@ -27,6 +27,9 @@ interface DanceStyleDao {
     @Upsert
     suspend fun upsertAll(styles: List<DanceStyleEntity>)
 
+    @Query("UPDATE dance_styles SET current_move_id = NULL WHERE current_move_id = :moveId")
+    suspend fun clearPinnedMove(moveId: String)
+
     @Query("DELETE FROM dance_styles")
     suspend fun deleteAll()
 }

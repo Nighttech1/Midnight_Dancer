@@ -42,6 +42,7 @@ struct ElementCardSnapshot: Equatable, Identifiable {
     var coverUrl: String?
     var description: String
     var kindLabel: String
+    var pinned = false
 }
 
 struct ElementEditorSnapshot: Equatable {
