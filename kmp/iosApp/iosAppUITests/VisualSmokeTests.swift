@@ -42,14 +42,29 @@ final class VisualSmokeTests: XCTestCase {
     }
 
     private func backgroundAndActivate(_ app: XCUIApplication) {
-        XCUIDevice.shared.press(.home)
-        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            app.state == .runningBackground || app.state == .runningBackgroundSuspended
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [backgrounded], timeout: 8), .completed,
-                       "Home must send the app to the background before foreground activation")
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        if settings.state == .notRunning {
+            settings.launch()
+        } else {
+            settings.activate()
+        }
+        XCTAssertTrue(
+            settings.wait(for: .runningForeground, timeout: 10),
+            "System Settings must enter the foreground. Settings state: \(settings.state.rawValue)"
+        )
+        let backgrounded = XCTNSPredicateExpectation(predicate: NSPredicate { object, _ in
+            guard let application = object as? XCUIApplication else { return false }
+            return application.state == .runningBackground || application.state == .runningBackgroundSuspended
+        }, object: app)
+        let result = XCTWaiter.wait(for: [backgrounded], timeout: 8)
+        if result != .completed {
+            capture("settings-foreground-transition", app: settings)
+        }
+        XCTAssertEqual(result, .completed,
+                       "Midnight Dancer must remain alive in the background. App state: \(app.state.rawValue)")
         app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10),
+                      "Midnight Dancer must return to the foreground. App state: \(app.state.rawValue)")
     }
 
     func testColdSplashTransitionAndFiveTabsAndSettings() {
@@ -322,7 +337,7 @@ final class VisualSmokeTests: XCTestCase {
         assertHittable(halfSpeed, name: "element-preview-speed", app: app)
         halfSpeed.tap()
         _ = revealEditorControl(play, app: app, towardEarlierContent: true)
-        assertHittable(play, name: "element-preview-play-before-home", app: app)
+        assertHittable(play, name: "element-preview-play-before-background", app: app)
         play.tap()
         XCTAssertEqual(play.label, "Пауза")
 
@@ -332,17 +347,36 @@ final class VisualSmokeTests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [resumed], timeout: 4), .completed)
         _ = revealEditorControl(play, app: app, towardEarlierContent: true)
-        assertHittable(play, name: "element-preview-pause-after-home", app: app)
+        assertHittable(play, name: "element-preview-pause-after-activation", app: app)
         play.tap()
         XCTAssertEqual(play.label, "Воспроизвести видео")
 
         backgroundAndActivate(app)
         XCTAssertTrue(play.waitForExistence(timeout: 5), "The saved element editor must remain open")
         XCTAssertEqual(play.label, "Воспроизвести видео")
+    }
 
-        let cancel = app.buttons["element.cancel"]
-        assertHittable(cancel, name: "element-editor-cancel", app: app)
-        cancel.tap()
+    func testElementCatalogDeleteCancelAndConfirm() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+
+        let create = app.buttons["element.add"]
+        XCTAssertTrue(create.waitForExistence(timeout: 35))
+        create.tap()
+        let name = app.textFields["element.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 8))
+        let title = "QA Delete \(UUID().uuidString.prefix(6))"
+        name.tap()
+        name.typeText(title)
+        let save = app.buttons["element.save"]
+        if !save.isHittable { app.swipeUp() }
+        assertHittable(save, name: "element-delete-fixture-save", app: app)
+        save.tap()
+
+        let card = app.staticTexts[title]
+        XCTAssertTrue(card.waitForExistence(timeout: 12))
         let trash = app.buttons["Удалить \(title)"]
         XCTAssertTrue(trash.waitForExistence(timeout: 10))
         assertHittable(trash, name: "element-card-trash", app: app)
