@@ -29,4 +29,6 @@ internal object PrefsPreferenceKeys {
 
     /** One-shot Flutter → DataStore migration marker (idempotency). */
     val prefsMigratedFromFlutterV1 = booleanPreferencesKey("prefs_migrated_from_flutter_v1")
+    /** Only evaluated after the Android Room+Vault legacy journal is complete. */
+    val androidVerifiedLegacyHotPrefsV1 = booleanPreferencesKey("android_verified_legacy_hot_prefs_v1")
 }

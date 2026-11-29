@@ -5,6 +5,8 @@ import com.midnightdancer.core.data.db.entity.CatalogMetaKeys
 import com.midnightdancer.core.data.db.entity.DanceStyleEntity
 import com.midnightdancer.core.data.db.mapper.CatalogMappers.toDomain
 import com.midnightdancer.core.data.db.mapper.CatalogMappers.toEntity
+import com.midnightdancer.core.data.migrate.AndroidLegacyMigrationRecord
+import com.midnightdancer.core.data.migrate.AndroidLegacyMigrationException
 import com.midnightdancer.core.domain.entity.AppData
 import com.midnightdancer.core.domain.entity.Choreography
 import com.midnightdancer.core.domain.entity.DanceStyle
@@ -244,6 +246,55 @@ class RoomCatalogRepository(
         songs.deleteById(id)
     }
 
+    suspend fun androidLegacyMigrationRecord(): AndroidLegacyMigrationRecord? =
+        meta.get(ANDROID_LEGACY_MIGRATION_KEY)?.value?.let { encoded ->
+            DomainJson.format.decodeFromString(AndroidLegacyMigrationRecord.serializer(), encoded).also {
+                require(it.version == 1 && it.sourceSha256.matches(Regex("[a-f0-9]{64}"))) { "unsupported_android_legacy_migration" }
+            }
+        }
+
+    /** A populated KMP catalog needs explicit reconciliation, never replacement or blind upsert. */
+    suspend fun assertAndroidLegacyMigrationCanBegin() = db.withTransaction {
+        if (androidLegacyMigrationRecord() != null) return@withTransaction
+        assertEmptyAndroidMigrationTarget()
+    }
+
+    private suspend fun assertEmptyAndroidMigrationTarget() {
+        // assembleAppData's historical tolerant reader must not turn corrupt existing settings
+        // into an apparently empty migration target.
+        meta.get(CatalogMetaKeys.SETTINGS_JSON)?.value?.let { encoded ->
+            check(DomainJson.format.parseToJsonElement(encoded) is JsonObject) { "invalid_existing_settings" }
+        }
+        if (assembleAppData() != AppData() || storedStyles() != null) throw AndroidLegacyMigrationException(
+            "Найдены прежняя и уже заполненная новая библиотеки. Автоматическое объединение остановлено; обе библиотеки сохранены. Нужен отдельный перенос.")
+    }
+
+    /** No destructive delete/replace. A failed transaction leaves both rows and journal untouched. */
+    suspend fun beginAndroidLegacyMigration(data: AppData, record: AndroidLegacyMigrationRecord): AndroidLegacyMigrationRecord = db.withTransaction {
+        androidLegacyMigrationRecord()?.let { return@withTransaction it }
+        assertEmptyAndroidMigrationTarget()
+        require(record.version == 1 && !record.complete && record.sourceSha256.matches(Regex("[a-f0-9]{64}")))
+        val ids = listOf(data.danceStyles.map { it.id }, data.danceStyles.flatMap { it.moves }.map { it.id },
+            data.songs.map { it.id }, data.choreographies.map { it.id })
+        require(ids.all { group -> group.all { it.isNotBlank() } && group.distinct().size == group.size }) { "legacy_duplicate_identity" }
+        val encodedRecord = DomainJson.format.encodeToString(AndroidLegacyMigrationRecord.serializer(), record)
+        val encodedSettings = DomainJson.format.encodeToString(JsonObject.serializer(), data.settings)
+        // Android CursorWindow cannot safely recover an arbitrarily large single metadata row.
+        // Refuse before writing anything rather than committing a journal that cannot be resumed.
+        if (encodedRecord.encodeToByteArray().size > 1024 * 1024 || encodedSettings.encodeToByteArray().size > 1024 * 1024)
+            throw AndroidLegacyMigrationException("Прежняя библиотека требует отдельного переноса большого документа. Исходные данные сохранены.")
+        writeCatalog(data)
+        meta.upsert(CatalogMetaEntity(ANDROID_LEGACY_MIGRATION_KEY, encodedRecord))
+        record
+    }
+
+    suspend fun completeAndroidLegacyMigration(sourceSha256: String) = db.withTransaction {
+        val current = checkNotNull(androidLegacyMigrationRecord()) { "legacy_migration_journal_missing" }
+        require(current.sourceSha256 == sourceSha256) { "legacy_migration_journal_changed" }
+        if (!current.complete) meta.upsert(CatalogMetaEntity(ANDROID_LEGACY_MIGRATION_KEY,
+            DomainJson.format.encodeToString(AndroidLegacyMigrationRecord.serializer(), current.copy(complete = true, pendingVaultJson = ""))))
+    }
+
     suspend fun isIosLegacyCatalogMigrated(): Boolean =
         meta.get(IOS_LEGACY_MIGRATION_KEY)?.value == "1"
 
@@ -312,3 +363,5 @@ class RoomCatalogRepository(
 
 
 private const val IOS_LEGACY_MIGRATION_KEY = "ios_flutter_catalog_v1"
+
+private const val ANDROID_LEGACY_MIGRATION_KEY = "android_flutter_catalog_v1"

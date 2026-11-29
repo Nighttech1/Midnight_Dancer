@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation(libs.koin.android)
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.decompose)
     // Decompose-Compose: Children / ChildPages / subscribeAsState (same version as catalog)
     implementation("com.arkivanov.decompose:extensions-compose:3.3.0")

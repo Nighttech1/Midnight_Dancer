@@ -10,6 +10,8 @@ import com.midnightdancer.core.domain.settings.DanceStyleConfig
 import com.midnightdancer.core.domain.settings.ElementCategoryConfig
 import com.midnightdancer.core.domain.settings.LastImportManifest
 import com.midnightdancer.core.domain.settings.UiLanguage
+import com.midnightdancer.core.domain.settings.SettingsKeys
+import kotlinx.serialization.json.*
 import com.midnightdancer.core.domain.storage.LowDiskDefaults
 import com.midnightdancer.core.domain.usecase.ReadWriteUserPrefs
 import kotlinx.coroutines.flow.first
@@ -142,6 +144,47 @@ class DataStoreReadWriteUserPrefs(
     override suspend fun writeLowDiskWarnEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[PrefsPreferenceKeys.lowDiskWarnEnabled] = enabled
+        }
+    }
+
+    /**
+     * Call ONLY with settings from a verified, completed Android legacy catalog journal.
+     * Existing KMP preferences win as a whole. Marker and copied values share one durable edit;
+     * a read/corruption/write failure propagates and must keep startup gated for retry.
+     */
+    suspend fun migrateVerifiedAndroidLegacySettingsIfEmpty(settings: JsonObject) {
+        dataStore.edit { prefs ->
+            if (prefs[PrefsPreferenceKeys.androidVerifiedLegacyHotPrefsV1] == true) return@edit
+            val migrationKeys = setOf(PrefsPreferenceKeys.prefsMigratedFromFlutterV1.name,
+                PrefsPreferenceKeys.androidVerifiedLegacyHotPrefsV1.name)
+            val populated = prefs.asMap().keys.any { it.name !in migrationKeys }
+            if (!populated) {
+                settings[SettingsKeys.UI_LANGUAGE]?.let { raw ->
+                    require(raw is JsonPrimitive && raw.isString && raw.content in setOf("ru", "en", "es")) { "invalid_legacy_language" }
+                    prefs[PrefsPreferenceKeys.uiLanguage] = UiLanguage.fromCode(raw.content).code
+                }
+                settings[SettingsKeys.LEGAL_TERMS_ACCEPTED]?.let { raw ->
+                    require(raw is JsonPrimitive && !raw.isString && raw.booleanOrNull != null) { "invalid_legacy_legal_state" }
+                    prefs[PrefsPreferenceKeys.legalTermsAccepted] = checkNotNull(raw.booleanOrNull)
+                }
+                val reminderKeys = setOf(SettingsKeys.DANCE_REMINDER_ENABLED, SettingsKeys.DANCE_REMINDER_HOUR,
+                    SettingsKeys.DANCE_REMINDER_MINUTE, SettingsKeys.DANCE_REMINDER_MODE, SettingsKeys.DANCE_REMINDER_WEEKDAY)
+                if (settings.keys.any { it in reminderKeys }) {
+                    settings[SettingsKeys.DANCE_REMINDER_ENABLED]?.let { require(it is JsonPrimitive && !it.isString && it.booleanOrNull != null) }
+                    listOf(SettingsKeys.DANCE_REMINDER_HOUR, SettingsKeys.DANCE_REMINDER_MINUTE, SettingsKeys.DANCE_REMINDER_WEEKDAY).forEach { key ->
+                        settings[key]?.let { require(it is JsonPrimitive && !it.isString && it.intOrNull != null) }
+                    }
+                    settings[SettingsKeys.DANCE_REMINDER_MODE]?.let { require(it is JsonPrimitive && it.isString && it.content in setOf("daily", "weekdays", "weekly")) }
+                    val reminder = DanceReminderConfig.fromSettings(settings)
+                    prefs[PrefsPreferenceKeys.danceReminderEnabled] = reminder.enabled
+                    prefs[PrefsPreferenceKeys.danceReminderHour] = reminder.hour
+                    prefs[PrefsPreferenceKeys.danceReminderMinute] = reminder.minute
+                    prefs[PrefsPreferenceKeys.danceReminderMode] = reminder.mode.name
+                    prefs[PrefsPreferenceKeys.danceReminderWeekday] = reminder.weekday
+                }
+                prefs[PrefsPreferenceKeys.prefsMigratedFromFlutterV1] = true
+            }
+            prefs[PrefsPreferenceKeys.androidVerifiedLegacyHotPrefsV1] = true
         }
     }
 

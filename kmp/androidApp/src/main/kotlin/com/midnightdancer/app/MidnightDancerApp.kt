@@ -60,7 +60,10 @@ class MidnightDancerApp : Application(), SingletonImageLoader.Factory {
         // C-13 / C-105: Room via core:data wrapper (no RoomDatabase.Builder in this module).
         // C-107: real exchange zip + secure import after catalog is on the graph.
         loadKoinModules(
-            listOf(androidFileCatalogKoinModule(this)) +
+            listOf(androidFileCatalogKoinModule(this),
+                com.midnightdancer.core.data.prefs.di.prefsKoinModule {
+                    File(filesDir, com.midnightdancer.core.data.prefs.USER_PREFS_DATA_STORE_FILE_NAME).absolutePath
+                }) +
                 androidExchangeZipKoinModule() +
                 androidUiModules(),
         )
@@ -68,14 +71,26 @@ class MidnightDancerApp : Application(), SingletonImageLoader.Factory {
         val owned = GlobalContext.get().get<com.midnightdancer.core.domain.media.OwnedMediaStore>()
         kotlinx.coroutines.runBlocking(Dispatchers.IO) {
             com.midnightdancer.app.ui.media.OwnedMediaStartup.initialize(owned)
-            attemptStylesBootstrap()
         }
+        // Legacy media copying must not block Application.onCreate/Main or risk a store-upgrade ANR.
+        // MainActivity already gates feature creation on styleBootstrapState.ready.
+        appScope.launch { attemptStylesBootstrap(); if (stylesStartup.value.ready) warmCatalogCaches() }
         registerEdgeStressReceiverIfDebug()
-        if (stylesStartup.value.ready) warmCatalogCaches()
     }
 
     private suspend fun attemptStylesBootstrap() {
         try {
+            stylesBootstrapStage = "legacy_startup"
+            val koin = GlobalContext.get()
+            com.midnightdancer.app.migrate.migrateAndroidFlutterLibrary(this,
+                koin.get<com.midnightdancer.core.data.db.RoomCatalogRepository>(),
+                koin.get<com.midnightdancer.core.domain.media.OwnedMediaStore>()) { stylesBootstrapStage = it }
+            val repository = koin.get<com.midnightdancer.core.data.db.RoomCatalogRepository>()
+            if (repository.androidLegacyMigrationRecord()?.complete == true) {
+                stylesBootstrapStage = "legacy_preferences"
+                koin.get<com.midnightdancer.core.data.prefs.DataStoreReadWriteUserPrefs>()
+                    .migrateVerifiedAndroidLegacySettingsIfEmpty(repository.load().settings)
+            }
             bootstrapStyles()
             stylesStartup.value = StyleBootstrapState(ready = true, busy = false)
             recordStylesDiagnostic(null)
@@ -84,7 +99,8 @@ class MidnightDancerApp : Application(), SingletonImageLoader.Factory {
             Log.e("MdStyles", "styles_bootstrap_failed:${error::class.simpleName}")
             recordStylesDiagnostic(error)
             stylesStartup.value = StyleBootstrapState(busy = false,
-                error = "Не удалось подготовить стили и сохранённые материалы. Данные не очищены. Повторите попытку.")
+                error = (error as? com.midnightdancer.core.data.migrate.AndroidLegacyMigrationException)?.message
+                    ?: "Не удалось подготовить стили и сохранённые материалы. Данные не очищены. Повторите попытку.")
         }
     }
 
