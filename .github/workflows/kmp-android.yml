@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "kmp/**"
+      - "!kmp/**/src/commonTest/**"
   pull_request:
     paths:
       - "kmp/**"

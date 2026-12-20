@@ -18,6 +18,7 @@ on:
     branches: [main]
     paths:
       - "kmp/**"
+      - "!kmp/**/src/commonTest/**"
       - "scripts/build-kmp-ios-ipa.sh"
       - "ios-build/**"
 
