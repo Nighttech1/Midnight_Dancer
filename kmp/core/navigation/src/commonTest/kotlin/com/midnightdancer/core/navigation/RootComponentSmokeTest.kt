@@ -14,6 +14,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -54,6 +57,8 @@ class RootComponentSmokeTest {
         assertEquals(NavTab.ELEMENTS, main.selectedTab)
 
         // Child Pages may DESTROY far tabs — select each and verify shell title order.
+        // Check the actual localized feature titles, independent of internal route labels.
+        val titles = listOf("Элементы", "Музыка", "Хореография", "Тренировка", "Обмен данными")
         NavTab.ordered.forEachIndexed { index, tab ->
             main.onTabSelected(index)
             assertEquals(index, main.pages.value.selectedIndex)
@@ -67,7 +72,7 @@ class RootComponentSmokeTest {
                 is MainComponent.TabChild.Trainer -> active.component.uiState.value.title
                 is MainComponent.TabChild.Exchange -> active.component.uiState.value.title
             }
-            assertEquals(tab.title, title)
+            assertEquals(titles[index], title)
         }
     }
 
@@ -92,7 +97,7 @@ class RootComponentSmokeTest {
         main.openSettings()
         val settings = main.overlayStack.value.active.instance
         assertTrue(settings is MainComponent.OverlayChild.Settings)
-        assertEquals("Settings", settings.component.uiState.value.title)
+        assertEquals("Настройки", settings.component.uiState.value.title)
 
         assertTrue(main.onBack())
         assertTrue(main.overlayStack.value.active.instance is MainComponent.OverlayChild.None)
@@ -139,6 +144,10 @@ class RootComponentSmokeTest {
         // Production Root passes autoFinish=false; TTS prepare (Recording fallback) then Continue.
         val splash = root.stack.value.active.instance
         if (splash is RootComponent.Child.Splash) {
+            // TTS preparation runs on Dispatchers.Default, outside virtual test time.
+            runBlocking {
+                withTimeout(15_000L) { splash.component.uiState.first { it.bootReady } }
+            }
             assertTrue(splash.component.uiState.value.bootReady)
             splash.component.onIntent(SplashIntent.Continue)
         }

@@ -1,14 +1,20 @@
 name: KMP Android Stage 1
 
 on:
+  workflow_dispatch:
   push:
+    branches: [main]
     paths:
       - "kmp/**"
-      - ".github/workflows/kmp-android.yml"
+      - "!kmp/**/src/commonTest/**"
   pull_request:
     paths:
       - "kmp/**"
+      - ".github/workflows/kmp-android.yml"
 
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   android-debug:
     runs-on: ubuntu-latest
@@ -17,6 +23,10 @@ jobs:
         working-directory: kmp
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            kmp
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
