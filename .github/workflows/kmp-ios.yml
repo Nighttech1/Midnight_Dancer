@@ -15,9 +15,9 @@ on:
           - iphoneos
           - iphonesimulator
   push:
+    branches: [main]
     paths:
       - "kmp/**"
-      - ".github/workflows/kmp-ios.yml"
       - "scripts/build-kmp-ios-ipa.sh"
       - "ios-build/**"
 
